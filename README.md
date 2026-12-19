@@ -1,6 +1,7 @@
 # T605 Studio — драйвер и панель настроек для T501 2024 / T605
 
-**Публичный репозиторий:** [github.com/GamerNamless/t605-studio](https://github.com/GamerNamless/t605-studio)
+**Публичный репозиторий:** [github.com/GamerNamless/t605-studio](https://github.com/GamerNamless/t605-studio)  
+**Готовая сборка:** [T605Studio-v1.0.0-win-x64.zip](https://github.com/GamerNamless/t605-studio/releases/latest)
 
 Независимый **пользовательский драйвер пера** для графических планшетов на контроллере
 Gotop / SZ PENG YI **T501 2024** и совместимых **T605** (USB `VID_08F2`, `PID_6811`).
