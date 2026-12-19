@@ -1,0 +1,172 @@
+<UserControl x:Class="T605.Driver.Views.DiagnosticsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="980" d:DesignHeight="820">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+        <StackPanel Margin="0,0,0,24">
+
+            <UniformGrid Columns="4" Margin="0,0,0,16">
+                <Border Style="{StaticResource StatCard}" Margin="0,0,8,0" Padding="15,13">
+                    <StackPanel>
+                        <TextBlock Text="ПАКЕТОВ ПРОЧИТАНО" Style="{StaticResource SectionLabel}" />
+                        <TextBlock Text="{Binding TotalReportsText}" FontFamily="{StaticResource DisplayFont}" FontSize="23" FontWeight="SemiBold" Margin="0,5,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StatCard}" Margin="8,0,8,0" Padding="15,13">
+                    <StackPanel>
+                        <TextBlock Text="ДУБЛИКАТОВ ОТФИЛЬТРОВАНО" Style="{StaticResource SectionLabel}" />
+                        <TextBlock Text="{Binding DuplicateReportsText}" FontFamily="{StaticResource DisplayFont}" FontSize="23" FontWeight="SemiBold" Margin="0,5,0,0" Foreground="{StaticResource AccentBrush}" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StatCard}" Margin="8,0,8,0" Padding="15,13">
+                    <StackPanel>
+                        <TextBlock Text="ТАЙМАУТ-ОТПУСКАНИЙ" Style="{StaticResource SectionLabel}" />
+                        <TextBlock Text="{Binding TimeoutReleasesText}" FontFamily="{StaticResource DisplayFont}" FontSize="23" FontWeight="SemiBold" Margin="0,5,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource StatCard}" Margin="8,0,0,0" Padding="15,13">
+                    <StackPanel>
+                        <TextBlock Text="ПЕРЕПОДКЛЮЧЕНИЙ" Style="{StaticResource SectionLabel}" />
+                        <TextBlock Text="{Binding ReconnectsText}" FontFamily="{StaticResource DisplayFont}" FontSize="23" FontWeight="SemiBold" Margin="0,5,0,0" Foreground="{StaticResource AccentAltBrush}" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.35*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="1*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource Card}" Padding="18">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="Журнал драйвера" Style="{StaticResource CardTitle}" />
+                                <TextBlock Text="Подключения, переключения режима и ошибки. Живые отчёты пера сюда не пишутся, чтобы не создавать нагрузку." Style="{StaticResource HintText}" Margin="0,3,0,0" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <Button Content="Очистить" Style="{StaticResource GhostButton}" Command="{Binding ClearLogCommand}" />
+                                <Button Content="Папка журналов" Style="{StaticResource GhostButton}" Command="{Binding OpenLogsFolderCommand}" />
+                            </StackPanel>
+                        </Grid>
+                        <Border Grid.Row="1" Background="#0A1019" BorderBrush="{StaticResource BorderSoftBrush}" BorderThickness="1"
+                                CornerRadius="11" Padding="4">
+                            <ListBox x:Name="LogList" ItemsSource="{Binding LogLines}" Background="Transparent"
+                                     BorderThickness="0" Foreground="{StaticResource TextMutedBrush}" Height="334"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     VirtualizingPanel.IsVirtualizing="False">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                        <Setter Property="IsHitTestVisible" Value="False" />
+                                        <Setter Property="Padding" Value="7,2" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <ContentPresenter Margin="{TemplateBinding Padding}" />
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                                   Foreground="#A9B6CD" TextWrapping="Wrap" LineHeight="17" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="2" Style="{StaticResource Card}" Padding="18">
+                    <StackPanel>
+                        <TextBlock Text="Сырые данные HID" Style="{StaticResource CardTitle}" />
+                        <TextBlock Style="{StaticResource HintText}" Margin="0,3,0,14"
+                                   Text="Поток от вендорской коллекции 64 байта. Значения обновляются при каждом отчёте." />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="27" />
+                                <RowDefinition Height="27" />
+                                <RowDefinition Height="27" />
+                                <RowDefinition Height="27" />
+                                <RowDefinition Height="27" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Сырые X / Y" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding LiveRawCoordinatesText}" Style="{StaticResource MonoText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Text="Сырое давление → Z" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding LiveRawPressureText}" Style="{StaticResource MonoText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="2" Text="Экранные X / Y" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding LiveCoordinatesText}" Style="{StaticResource MonoText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="3" Text="Клавиши планшета" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding HardwareButtonsText}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="4" Text="Верхняя панель" Foreground="{StaticResource TextDimBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding TopKeyText}" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <Border Background="#0F1622" CornerRadius="10" Padding="12,10" Margin="0,13,0,0">
+                            <StackPanel>
+                                <TextBlock Text="ПОСЛЕДНИЙ ПАКЕТ · первые 20 байт" Style="{StaticResource SectionLabel}" FontSize="10" />
+                                <TextBlock Text="{Binding LastRawHex}" FontFamily="{StaticResource MonoFont}" FontSize="10.5"
+                                           Foreground="{StaticResource AccentBrush}" TextWrapping="Wrap" Margin="0,5,0,0" LineHeight="17" />
+                            </StackPanel>
+                        </Border>
+                        <Border Height="1" Background="{StaticResource BorderSoftBrush}" Margin="0,15,0,12" />
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Ошибок формата: " Foreground="{StaticResource TextDimBrush}" FontSize="12" />
+                            <TextBlock Text="{Binding InvalidReportsText}" FontFamily="{StaticResource MonoFont}" FontSize="12" />
+                            <TextBlock Text="   ·   Ошибок чтения: " Foreground="{StaticResource TextDimBrush}" FontSize="12" />
+                            <TextBlock Text="{Binding ReadErrorsText}" FontFamily="{StaticResource MonoFont}" FontSize="12" />
+                        </StackPanel>
+                        <Button Content="Скопировать диагностику" Style="{StaticResource SecondaryButton}" Margin="0,14,0,0"
+                                HorizontalAlignment="Left" Command="{Binding CopyDiagnosticsCommand}" />
+                        <Border Background="#0F1622" BorderBrush="{StaticResource BorderSoftBrush}" BorderThickness="1"
+                                CornerRadius="10" Padding="12,10" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="ЗАПИСЬ HID ДЛЯ ДИАГНОСТИКИ ПЕРА" Style="{StaticResource SectionLabel}" FontSize="10" />
+                                <TextBlock Text="{Binding RawCaptureStatus}" Style="{StaticResource HintText}"
+                                           Foreground="{StaticResource TextMutedBrush}" Margin="0,5,0,9" />
+                                <Button Content="{Binding RawCaptureButtonText}" Style="{StaticResource SecondaryButton}"
+                                        HorizontalAlignment="Left" Command="{Binding StartRawCaptureCommand}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <Border Style="{StaticResource Card}" Padding="18,15">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,20,0">
+                        <TextBlock Text="Что означают счётчики" FontWeight="SemiBold" />
+                        <TextBlock Style="{StaticResource HintText}" Margin="0,4,0,0"
+                                   Text="Дубликаты — полностью совпавшие соседние HID-пакеты, они отбрасываются без потери событий. Таймаут-отпускание — аккуратный подъём пера после тишины в канале; это штатная ситуация, а не разрыв USB. Переподключение — физическое отключение или сбой, после которого драйвер сам открыл сессию заново." />
+                    </StackPanel>
+                    <Border Grid.Column="1" Background="#101925" BorderBrush="{StaticResource BorderSoftBrush}" BorderThickness="1"
+                            CornerRadius="10" Padding="13,9" VerticalAlignment="Center">
+                        <StackPanel>
+                            <TextBlock Text="УСТРОЙСТВО" Style="{StaticResource SectionLabel}" FontSize="10" />
+                            <TextBlock Text="{Binding ActiveDeviceName}" FontWeight="SemiBold" Margin="0,3,0,0" MaxWidth="220" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,15 @@
+PASS движок автоматически запускается
+PASS планшет обнаружен и подключён
+PASS состояние в интерфейсе: Планшет подключён
+PASS кнопка Стоп останавливает драйвер
+PASS кнопка Запустить снова поднимает драйвер
+PASS переключение в режим мыши применяется движком
+PASS возврат в режим Windows Ink применяется движком [settings=PenInk, telemetry=PenInk, error=]
+PASS изменение ползунка гаммы доходит до фонового потока
+PASS изменение настройки сохраняется в JSON
+PASS автозагрузка использует wscript + скрытый VBS-лаунчер: "C:\WINDOWS\system32\wscript.exe" //B //Nologo "<REPO>\dist\T605 Studio.vbs" --minimized
+PASS запись сырого HID создаёт CSV с заголовком: %LOCALAPPDATA%\T605Driver\logs\pen-capture-<timestamp>.csv
+PASS демо-штрих запускается
+PASS демо-штрих завершается
+PASS после демо состояние движка восстановлено
+RESULT=PASS

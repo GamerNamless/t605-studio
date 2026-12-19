@@ -1,0 +1,161 @@
+<UserControl x:Class="T605.Driver.Views.GeneralPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="980" d:DesignHeight="800">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,6,0">
+        <StackPanel Margin="0,0,0,24">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.15*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="0.85*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="Запуск и поведение" Style="{StaticResource CardTitle}" Margin="0,0,0,10" />
+
+                            <Grid Margin="0,5,0,11">
+                                <StackPanel Margin="0,0,60,0">
+                                    <TextBlock Text="Запускать драйвер при открытии программы" FontWeight="SemiBold" />
+                                    <TextBlock Text="Если выключено, драйвер стартует только по кнопке в верхней панели." Style="{StaticResource HintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource SwitchCheckBox}"
+                                          IsChecked="{Binding Settings.Output.StartDriverOnLaunch, Mode=TwoWay}" />
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource BorderSoftBrush}" Margin="0,0,0,11" />
+
+                            <Grid Margin="0,0,0,11">
+                                <StackPanel Margin="0,0,60,0">
+                                    <TextBlock Text="Сворачивать в трей при закрытии окна" FontWeight="SemiBold" />
+                                    <TextBlock Text="Драйвер продолжит работать в фоне. Выход — через меню значка в трее." Style="{StaticResource HintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource SwitchCheckBox}"
+                                          IsChecked="{Binding Settings.Output.MinimizeToTray, Mode=TwoWay}" />
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource BorderSoftBrush}" Margin="0,0,0,11" />
+
+                            <Grid Margin="0,0,0,11">
+                                <StackPanel Margin="0,0,60,0">
+                                    <TextBlock Text="Автозагрузка с Windows" FontWeight="SemiBold" />
+                                    <TextBlock Text="Добавляет ярлык в автозагрузку текущего пользователя (HKCU Run). Права администратора не нужны." Style="{StaticResource HintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource SwitchCheckBox}"
+                                          IsChecked="{Binding Settings.Output.StartWithWindows, Mode=TwoWay}" />
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource BorderSoftBrush}" Margin="0,0,0,11" />
+
+                            <Grid Margin="0,0,0,11">
+                                <StackPanel Margin="0,0,60,0">
+                                    <TextBlock Text="Запускать свёрнутым в трей" FontWeight="SemiBold" />
+                                    <TextBlock Text="Окно не появится при старте с Windows — только значок в области уведомлений." Style="{StaticResource HintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource SwitchCheckBox}"
+                                          IsChecked="{Binding Settings.Output.StartMinimized, Mode=TwoWay}" />
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource BorderSoftBrush}" Margin="0,0,0,11" />
+
+                            <Grid Margin="0,0,0,2">
+                                <StackPanel Margin="0,0,60,0">
+                                    <TextBlock Text="Писать журнал в файл" FontWeight="SemiBold" />
+                                    <TextBlock Text="Файл журнала с ротацией в папке данных драйвера. Помогает разобраться в редких сбоях." Style="{StaticResource HintText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <CheckBox HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource SwitchCheckBox}"
+                                          IsChecked="{Binding Settings.Output.WriteLogFile, Mode=TwoWay}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}">
+                        <StackPanel>
+                            <TextBlock Text="Файлы и резервные копии" Style="{StaticResource CardTitle}" Margin="0,0,0,4" />
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,0,0,13"
+                                       Text="Настройки автоматически сохраняются после каждого изменения. Импорт и экспорт используют обычный JSON — профиль удобно перенести на другой компьютер." />
+                            <WrapPanel>
+                                <Button Content="Экспортировать настройки" Style="{StaticResource SecondaryButton}" Margin="0,0,9,9"
+                                        Command="{Binding ExportSettingsCommand}" />
+                                <Button Content="Импортировать настройки" Style="{StaticResource SecondaryButton}" Margin="0,0,9,9"
+                                        Command="{Binding ImportSettingsCommand}" />
+                                <Button Content="Сбросить всё" Style="{StaticResource DangerButton}" Margin="0,0,9,9"
+                                        Command="{Binding ResetSettingsCommand}" />
+                            </WrapPanel>
+                            <Border Background="#0F1622" CornerRadius="10" Padding="12,9" Margin="0,6,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="ФАЙЛ НАСТРОЕК" Style="{StaticResource SectionLabel}" FontSize="10" />
+                                    <TextBlock Text="{Binding SettingsPath}" Style="{StaticResource MonoText}" FontSize="10.5"
+                                               Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,3,0,7" />
+                                    <TextBlock Text="ПАПКА ЖУРНАЛОВ" Style="{StaticResource SectionLabel}" FontSize="10" />
+                                    <TextBlock Text="{Binding LogsDirectory}" Style="{StaticResource MonoText}" FontSize="10.5"
+                                               Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <Border Style="{StaticResource Card}" Margin="0,0,0,16" Padding="22">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="42" Height="42" CornerRadius="12">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#4DE0C1" Offset="0" />
+                                            <GradientStop Color="#8A7CFF" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <TextBlock Text="T" FontFamily="{StaticResource DisplayFont}" FontWeight="Bold"
+                                               FontSize="24" Foreground="#071B23" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="T605 Studio" FontFamily="{StaticResource DisplayFont}" FontSize="19" FontWeight="SemiBold" />
+                                    <TextBlock Text="Драйвер пера · версия 1.0" Style="{StaticResource HintText}" Foreground="{StaticResource TextDimBrush}" />
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,15,0,0"
+                                       Text="Независимый пользовательский драйвер для планшетов Gotop / SZ PENG YI T501 2024 и совместимых T605 (USB 08F2:6811). Не является продуктом производителя планшета." />
+                            <Border Height="1" Background="{StaticResource BorderSoftBrush}" Margin="0,15,0,12" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="25" />
+                                    <RowDefinition Height="25" />
+                                    <RowDefinition Height="25" />
+                                    <RowDefinition Height="25" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="Модель" Foreground="{StaticResource TextDimBrush}" />
+                                <TextBlock Grid.Column="1" Text="T501 2024 / T605" HorizontalAlignment="Right" />
+                                <TextBlock Grid.Row="1" Text="Идентификатор" Foreground="{StaticResource TextDimBrush}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="USB VID 08F2 · PID 6811" HorizontalAlignment="Right" FontFamily="{StaticResource MonoFont}" FontSize="11.5" />
+                                <TextBlock Grid.Row="2" Text="Поток" Foreground="{StaticResource TextDimBrush}" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="HID 64 байта · report ID 06" HorizontalAlignment="Right" FontFamily="{StaticResource MonoFont}" FontSize="11.5" />
+                                <TextBlock Grid.Row="3" Text="Вывод" Foreground="{StaticResource TextDimBrush}" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="Windows Ink PT_PEN + SendInput" HorizontalAlignment="Right" FontSize="12" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Padding="18" Background="#111C28" BorderBrush="#24384A">
+                        <StackPanel>
+                            <TextBlock Text="Важно перед запуском" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}" />
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,7,0,0"
+                                       Text="1. Полностью удалите или остановите старый драйвер MyTablet / WinTab. Два драйвера не должны одновременно управлять одним пером." />
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,7,0,0"
+                                       Text="2. T605 Studio работает без прав администратора и без установки kernel-драйвера. Этого достаточно для рисования и нажатия клавиш." />
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,7,0,0"
+                                       Text="3. Из-за защиты Windows UIPI ввод не попадёт в окно программы, запущенной от администратора. Запустите такое приложение с обычными правами или T605 Studio от администратора." />
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,7,0,0"
+                                       Text="4. Встроенный виртуальный CD-диск планшета не мешает работе. Отключение автозапуска носителя в Windows не влияет на перо." />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>
