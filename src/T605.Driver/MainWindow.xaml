@@ -148,7 +148,7 @@
                             <Ellipse Width="7" Height="7" Fill="{Binding StatusBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
                             <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
                         </Grid>
-                        <TextBlock Text="T605 Studio 1.0  ·  USB 08F2:6811" FontSize="10.5" Foreground="{StaticResource TextDimBrush}" />
+                    <TextBlock Text="T605 Studio 1.1.0  ·  USB 08F2:6811" FontSize="10.5" Foreground="{StaticResource TextDimBrush}" />
                     </StackPanel>
                 </Grid>
             </Border>

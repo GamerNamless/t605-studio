@@ -11,9 +11,10 @@
     <AssemblyName>T605Driver</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <Version>1.1.0</Version>
+    <FileVersion>1.1.0.0</FileVersion>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>T605 Studio</Product>
     <Company>T605 Studio (open source)</Company>
     <Description>Пользовательский драйвер и панель настроек для планшетов T501 2024 / T605 (Gotop 08F2:6811)</Description>

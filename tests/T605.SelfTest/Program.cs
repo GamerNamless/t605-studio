@@ -21,6 +21,12 @@ internal static class Program
     private static int Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
+        int recordIndex = Array.FindIndex(args, a => a.Equals("--record", StringComparison.OrdinalIgnoreCase));
+        if (recordIndex >= 0)
+            return RecordRaw(args, recordIndex);
+        int replayIndex = Array.FindIndex(args, a => a.Equals("--replay", StringComparison.OrdinalIgnoreCase));
+        if (replayIndex >= 0)
+            return ReplayRaw(args, replayIndex);
         bool runAll = args.Contains("--all", StringComparer.OrdinalIgnoreCase);
         bool live = runAll || args.Contains("--live", StringComparer.OrdinalIgnoreCase);
         bool input = runAll || args.Contains("--input", StringComparer.OrdinalIgnoreCase);
@@ -30,6 +36,7 @@ internal static class Program
         Run("Протокол T501", TestProtocol);
         Run("Координаты и ориентация", TestMapping);
         Run("Давление и антидребезг", TestPressure);
+        Run("Статус пера T501 2024 (0x05/0x0a/0x0f)", TestStatusContact);
         Run("Защита от разрывов и таймауты", TestTearProtection);
         Run("Антидребезг боковых кнопок пера", TestPenButtonStabilizer);
         Run("Верхняя панель и дубликаты", TestTopAreaAndDuplicates);
@@ -83,13 +90,14 @@ internal static class Program
 
     // ───────────────────────── протокол ─────────────────────────
 
-    private static byte[] Packet(ushort x, ushort y, ushort rawPressure, byte penButton = 2, ushort aux = 0xFF33)
+    private static byte[] Packet(ushort x, ushort y, ushort rawPressure, byte penButton = 2, ushort aux = 0xFF33, byte status = 0)
     {
         var b = new byte[64];
         b[0] = 0x06;
         b[1] = (byte)(x >> 8); b[2] = (byte)x;
         b[3] = (byte)(y >> 8); b[4] = (byte)y;
         b[5] = (byte)(rawPressure >> 8); b[6] = (byte)rawPressure;
+        b[10] = status;
         b[9] = penButton;
         b[11] = (byte)(aux >> 8); b[12] = (byte)aux;
         return b;
@@ -107,6 +115,33 @@ internal static class Program
         bytes[0] = 0x05;
         Check(!T501Protocol.TryParse(bytes, out _), "чужой report ID отвергается");
         Check(!T501Protocol.TryParse(bytes.AsSpan(0, 10), out _), "короткий пакет отвергается");
+
+        // Живые пакеты T501 2024: байт 10 — состояние пера, а не производная давления.
+        var hoverRaw = Convert.FromHexString("060B2907570599062E020AFF33AB5500000000000000000000000000000000000000000000000000000000000000000000000000");
+        Check(T501Protocol.TryParse(hoverRaw, out var hr) && hr.Status == T501Protocol.StatusHover && hr.RawPressure == 1433,
+            "живой пакет наведения: status=0x0a, rawPressure=1433");
+        Check(hr.IsPenReport, "живой пакет наведения распознан как перо");
+        var touchRaw = Convert.FromHexString("0607B80B590641062E0205FF33521000000000000000000000000000000000000000000000000000000000000000000000000000");
+        Check(T501Protocol.TryParse(touchRaw, out var tr) && tr.Status == T501Protocol.StatusTouch && tr.RawPressure == 1601,
+            "живой пакет касания: status=0x05, rawPressure=1601");
+        Check(tr.IsPenReport && tr.X == 0x07B8 && tr.Y == 0x0B59, "касание не отбрасывается из-за высокого rawPressure");
+        var flaggedRaw = Convert.FromHexString("060A7C0730064A062E020FFF33AB550000000000000000000000000000000000000000000000000000000000000000000000000000");
+        Check(T501Protocol.TryParse(flaggedRaw, out var fr0) && fr0.Status == T501Protocol.StatusFlagged,
+            "живой пакет с неоднозначным status=0x0f разбирается");
+        Check(fr0.IsPenReport, "пакет 0x0f доносит кнопки и статус");
+
+        var strong = Packet(100, 100, 0x02DA, status: T501Protocol.StatusTouch);
+        Check(T501Protocol.TryParse(strong, out var sr) && sr.IsPenReport && sr.RawPressure == 730,
+            "сильное нажатие 730 (старший байт 0x02) не выбрасывается: статус важнее эвристики");
+        var service = Packet(0, 0, 0, status: T501Protocol.StatusUnknown);
+        Check(T501Protocol.TryParse(service, out var sv) && !sv.IsPenReport, "нулевой служебный пакет без статуса — не перо");
+
+        var flagged = Packet(0x00C8, 0x8039, 0x06A8, status: T501Protocol.StatusHover);
+        Check(T501Protocol.TryParse(flagged, out var fr) && fr.Y == 0x0039,
+            "Y с флагом 0x8000 (верхнее поле) маскируется до реальной координаты 57");
+        var strip = Packet(610, 0xF0C8, 0x06A8, status: T501Protocol.StatusHover);
+        Check(T501Protocol.TryParse(strip, out var sp) && sp.Y == 0xF0C8 && T501Protocol.IsTopArea(sp.Y),
+            "верхняя мультимедиа-полоса 0xF0xx не маскируется");
 
         var pairs = new (int Bit, int Index)[]
         {
@@ -187,10 +222,10 @@ internal static class Program
 
     // ───────────────────────── давление ─────────────────────────
 
-    private static RawReport Pen(int x, int y, double z, byte penButton = 2, ushort aux = 0xFF33)
+    private static RawReport Pen(int x, int y, double z, byte penButton = 2, ushort aux = 0xFF33, byte status = 0)
     {
-        int raw = (int)Math.Round(2048 - z);
-        return new RawReport((ushort)x, (ushort)y, (ushort)Math.Clamp(raw, 0, 65535), penButton, aux, true);
+        int raw = (int)Math.Round(1700 - z);
+        return new RawReport((ushort)x, (ushort)y, (ushort)Math.Clamp(raw, 0, 65535), penButton, aux, true, status);
     }
 
     private static AppSettings Fresh() => AppSettings.CreateDefault();
@@ -199,53 +234,53 @@ internal static class Program
     {
         var s = Fresh();
         var pipe = new PenPipeline();
-        var hover = pipe.Process(Pen(2048, 2048, 200), 0, s, TestScreen);
+        var hover = pipe.Process(Pen(2048, 2048, 30), 0, s, TestScreen);
         Check(hover.Event == PenEventKind.Hover && hover.InRange && !hover.InContact && hover.Pressure == 0, "наведение: Hover без контакта");
-        var before = pipe.Process(Pen(2050, 2050, 520), 10, s, TestScreen);
+        var before = pipe.Process(Pen(2050, 2050, 40), 10, s, TestScreen);
         Check(before.Event == PenEventKind.Hover && !before.InContact, "ниже порога касания контакта нет");
-        var down = pipe.Process(Pen(2060, 2060, 560), 20, s, TestScreen);
+        var down = pipe.Process(Pen(2060, 2060, 60), 20, s, TestScreen);
         Check(down.Event == PenEventKind.Down && down.InContact && down.Pressure > 0, "переход порога: Down и ненулевое давление");
         Check(down.Pressure < 64, "у самого порога давление маленькое");
-        // При новой калибровке рабочий диапазон Z = 550…798 (248 единиц).
-        // Z=674 — его середина, что должно давать около 512 из 1024.
-        var move = pipe.Process(Pen(2070, 2070, 674), 30, s, TestScreen);
+        // T501 2024: RawZero=1700, максимум силы при raw=1250, порог Z=50.
+        // Рабочий диапазон 50…450; Z=250 — середина хода → около 512 из 1024.
+        var move = pipe.Process(Pen(2070, 2070, 250), 30, s, TestScreen);
         Check(move.Event == PenEventKind.Move && move.Pressure > 500 && move.Pressure < 524, $"середина хода даёт ~512 (есть {move.Pressure})");
         int held = move.Pressure;
-        var hyst = pipe.Process(Pen(2080, 2080, 530), 40, s, TestScreen);
-        Check(hyst.Event == PenEventKind.Move && hyst.InContact && hyst.Pressure == held, "гистерезис: Z=530 ещё удерживает контакт и давление");
-        var below = pipe.Process(Pen(2090, 2090, 510), 100, s, TestScreen);
+        var hyst = pipe.Process(Pen(2080, 2080, 30), 40, s, TestScreen);
+        Check(hyst.Event == PenEventKind.Move && hyst.InContact && hyst.Pressure == held, "гистерезис: Z=30 ещё удерживает контакт и давление");
+        var below = pipe.Process(Pen(2090, 2090, 15), 100, s, TestScreen);
         Check(below.Event == PenEventKind.Move && below.InContact, "ниже порога отпускания: короткий провал удерживается");
-        var still = pipe.Process(Pen(2091, 2091, 500), 120, s, TestScreen);
+        var still = pipe.Process(Pen(2091, 2091, 10), 120, s, TestScreen);
         Check(still.Event == PenEventKind.Move && still.InContact, "в пределах grace-окна контакт ещё жив");
-        var up = pipe.Process(Pen(2092, 2092, 510), 125, s, TestScreen);
+        var up = pipe.Process(Pen(2092, 2092, 5), 125, s, TestScreen);
         Check(up.Event == PenEventKind.Up && !up.InContact && !up.InRange && up.Pressure == 0, "после grace-окна приходит один Up");
-        var next = pipe.Process(Pen(2093, 2093, 200), 140, s, TestScreen);
+        var next = pipe.Process(Pen(2093, 2093, 30), 140, s, TestScreen);
         Check(next.Event == PenEventKind.Hover && next.InRange, "после Up перо снова может навестись");
 
         // Восстановление внутри grace-окна не должно давать Up.
         var pipe2 = new PenPipeline();
-        pipe2.Process(Pen(2000, 2000, 560), 0, s, TestScreen);
-        var dip = pipe2.Process(Pen(2010, 2000, 510), 10, s, TestScreen);
-        var recover = pipe2.Process(Pen(2020, 2000, 560), 20, s, TestScreen);
+        pipe2.Process(Pen(2000, 2000, 60), 0, s, TestScreen);
+        var dip = pipe2.Process(Pen(2010, 2000, 15), 10, s, TestScreen);
+        var recover = pipe2.Process(Pen(2020, 2000, 70), 20, s, TestScreen);
         Check(dip.Event == PenEventKind.Move && recover.Event == PenEventKind.Move && recover.InContact, "возврат давления внутри grace отменяет отпускание");
-        var dip2 = pipe2.Process(Pen(2030, 2000, 510), 30, s, TestScreen);
-        var rec2 = pipe2.Process(Pen(2040, 2000, 700), 40, s, TestScreen);
+        var dip2 = pipe2.Process(Pen(2030, 2000, 10), 30, s, TestScreen);
+        var rec2 = pipe2.Process(Pen(2040, 2000, 350), 40, s, TestScreen);
         Check(dip2.InContact && rec2.InContact && rec2.Pressure > 100, "повторный короткий провал не рвёт штрих");
-        var stay = pipe2.Process(Pen(2040, 2000, 700), 1000, s, TestScreen);
+        var stay = pipe2.Process(Pen(2040, 2000, 350), 1000, s, TestScreen);
         Check(stay.Duplicate, "идентичный пакет помечается дубликатом");
-        var stay2 = pipe2.Process(Pen(2050, 2000, 700), 1000, s, TestScreen);
+        var stay2 = pipe2.Process(Pen(2050, 2000, 350), 1000, s, TestScreen);
         Check(stay2.InContact, "без провала контакт сохраняется сколь угодно долго");
 
         // Ручное принудительное отпускание.
         var forced = pipe2.ForceRelease();
         Check(forced.Event == PenEventKind.Up && !forced.InContact, "ForceRelease поднимает перо");
-        var after = pipe2.Process(Pen(2050, 2000, 700), 1100, s, TestScreen);
+        var after = pipe2.Process(Pen(2050, 2000, 350), 1100, s, TestScreen);
         Check(after.Event == PenEventKind.Down, "после ForceRelease новое касание снова Down");
 
         // Ровно на пороге давление не должно быть нулевым.
         var edge = new PenPipeline();
-        edge.Process(Pen(100, 100, 200), 0, s, TestScreen);
-        var atThreshold = edge.Process(Pen(100, 100, 550), 10, s, TestScreen);
+        edge.Process(Pen(100, 100, 30), 0, s, TestScreen);
+        var atThreshold = edge.Process(Pen(100, 100, 50), 10, s, TestScreen);
         Check(atThreshold.Event == PenEventKind.Down && atThreshold.InContact && atThreshold.Pressure >= 1, "касание ровно на пороге даёт давление >= 1");
 
         // Отключение давления — фиксированные 50 %.
@@ -255,18 +290,134 @@ internal static class Program
         Check(npDown.Event == PenEventKind.Down && npDown.Pressure == 512, "Enabled=false даёт фиксированные 50 % (512)");
     }
 
+    private static void TestStatusContact()
+    {
+        var s = Fresh();
+
+        // 1. Реальный баг: давление в воздухе может быть «ниже порога», но status=0x0a.
+        //    Старый код по одному Z делал Down в верхней точке, пока перо ещё в воздухе.
+        var hoverPipe = new PenPipeline();
+        var hover = hoverPipe.Process(Pen(1000, 1800, 440, status: T501Protocol.StatusHover), 0, s, TestScreen);
+        Check(hover.Event == PenEventKind.Hover && !hover.InContact && hover.Pressure == 0,
+            "status 0x0a + высокое давление: это Hover, а не Down в воздухе");
+        for (int i = 1; i <= 12; i++)
+        {
+            var h = hoverPipe.Process(Pen(1000 + i * 3, 1800 - i, 430 - i * 11, status: T501Protocol.StatusHover), i * 3, s, TestScreen);
+            Check(!h.InContact && h.Event == PenEventKind.Hover && h.Pressure == 0,
+                $"наведение {i}: колебания давления не создают касание");
+        }
+
+        // 2. Реальное лёгкое касание: status=0x05, rawPressure=1601 (Z=99).
+        //    Первый кадр — подтверждение, второй подряд — Down.
+        var p = new PenPipeline();
+        p.Process(Pen(1000, 1800, 430, status: T501Protocol.StatusHover), 90, s, TestScreen);
+        var touch1 = p.Process(Pen(1200, 1800, 90, status: T501Protocol.StatusTouch), 100, s, TestScreen);
+        Check(touch1.Event == PenEventKind.Hover && !touch1.InContact && touch1.Pressure == 0,
+            "первый одиночный статус 0x05 ещё не начинает штрих");
+        var touch2 = p.Process(Pen(1200, 1800, 90, status: T501Protocol.StatusTouch), 103, s, TestScreen);
+        Check(touch2.Event == PenEventKind.Down && touch2.InContact && touch2.Pressure > 0,
+            "два кадра status 0x05: Down при лёгком касании, даже если Z ниже старого порога");
+        Check(touch2.Pressure > 50 && touch2.Pressure < 160, $"лёгкое касание raw=1601 даёт разумное давление (есть {touch2.Pressure})");
+
+        // 3. В контакте status=0x05 главнее давления: даже Z=5 (почти «ноль силы») не рвёт штрих.
+        var lowForce = p.Process(Pen(1210, 1800, 5, status: T501Protocol.StatusTouch), 106, s, TestScreen);
+        Check(lowForce.Event == PenEventKind.Move && lowForce.InContact && lowForce.Pressure >= 1,
+            "status 0x05 при Z=5 остаётся контактом с минимальным давлением 1");
+
+        // 4. Подъём: status сменился на 0x0a. Пока идёт grace, координаты заморожены на
+        //    последней точке касания; перо в воздухе не тянет штрих вверх/в сторону.
+        var frozen = p.Last;
+        var lift1 = p.Process(Pen(1700, 2500, 150, status: T501Protocol.StatusHover), 110, s, TestScreen);
+        Check(lift1.InContact && lift1.Event == PenEventKind.None,
+            "первый кадр подъёма только запускает grace, Move не отправляется");
+        Check(lift1.ScreenX == frozen.ScreenX && lift1.ScreenY == frozen.ScreenY,
+            "во время grace координаты заморожены на последней точке касания");
+        var lift2 = p.Process(Pen(1750, 2600, 160, status: T501Protocol.StatusHover), 120, s, TestScreen);
+        Check(lift2.InContact && lift2.Event == PenEventKind.None && lift2.ScreenY == frozen.ScreenY,
+            "внутри grace контакт ещё жив, но позиция не следует за наведением");
+        var lift3 = p.Process(Pen(1780, 2700, 170, status: T501Protocol.StatusHover), 135, s, TestScreen);
+        Check(lift3.Event == PenEventKind.Up && !lift3.InContact && !lift3.InRange,
+            "после grace приходит один Up");
+        Check(lift3.ScreenX == frozen.ScreenX && lift3.ScreenY == frozen.ScreenY,
+            "Up отправляется в последней точке касания, а не в воздухе");
+        var afterLift = p.Process(Pen(1800, 2800, 180, status: T501Protocol.StatusHover), 138, s, TestScreen);
+        Check(afterLift.Event == PenEventKind.Hover && afterLift.InRange && !afterLift.InContact && afterLift.ScreenY > frozen.ScreenY,
+            "после Up наведение снова свободно следует за пером");
+
+        // 5. Одиночный ошибочный 0x05 среди наведения не должен оставить точку.
+        var flick = new PenPipeline();
+        flick.Process(Pen(1000, 1000, 440, status: T501Protocol.StatusHover), 0, s, TestScreen);
+        var odd = flick.Process(Pen(1010, 1000, 90, status: T501Protocol.StatusTouch), 10, s, TestScreen);
+        var back = flick.Process(Pen(1020, 1000, 440, status: T501Protocol.StatusHover), 13, s, TestScreen);
+        Check(!odd.InContact && back.Event == PenEventKind.Hover && !back.InContact,
+            "одиночный кадр status 0x05 среди 0x0a проглатывается");
+        var nice1 = flick.Process(Pen(1030, 1000, 90, status: T501Protocol.StatusTouch), 20, s, TestScreen);
+        var nice2 = flick.Process(Pen(1035, 1000, 90, status: T501Protocol.StatusTouch), 23, s, TestScreen);
+        Check(!nice1.InContact && nice2.Event == PenEventKind.Down && nice2.InContact,
+            "после шумного кадра два подряд 0x05 снова надёжно начинают штрих");
+
+        // 6. Глубокое нажатие из живой записи 24.12.2026: 0x05 → 0x0a → 0x0f при
+        //    падении raw 1587→1361→698→1559→1561. Это ОДИН непрерывный штрих:
+        //    одних 0x0f/0x0a мало для отпускания, пока raw ≤ ContactRetentionRaw.
+        var deep = new PenPipeline();
+        deep.Process(Pen(2201, 2340, 120, status: T501Protocol.StatusTouch), 0, s, TestScreen);
+        deep.Process(Pen(2201, 2340, 125, status: T501Protocol.StatusTouch), 3, s, TestScreen);
+        var deepStart = deep.Process(Pen(2201, 2341, 339, status: T501Protocol.StatusHover), 6, s, TestScreen);
+        Check(deepStart.Event == PenEventKind.Move && deepStart.InContact && deepStart.Pressure > 0,
+            "status 0x0a при raw=1361 (≤ порога удержания 1400) не рвёт уже начатый штрих");
+        var deepHard = deep.Process(new RawReport(2201, 2355, 698, 2, 0xFF31, true, T501Protocol.StatusFlagged), 9, s, TestScreen);
+        Check(deepHard.Event == PenEventKind.Move && deepHard.InContact && deepHard.Pressure > 950,
+            "status 0x0f при глубоком нажатии raw=698 продолжает штрих и даёт давление >950");
+        var deepReturn = deep.Process(Pen(2201, 2342, 141, status: T501Protocol.StatusTouch), 12, s, TestScreen);
+        Check(deepReturn.Event == PenEventKind.Move && deepReturn.InContact,
+            "возврат status 0x05 при raw=1559 продолжает тот же штрих");
+        var deepLift1 = deep.Process(Pen(2221, 2386, 139, status: T501Protocol.StatusFlagged), 15, s, TestScreen);
+        Check(deepLift1.Event == PenEventKind.None && deepLift1.InContact,
+            "настоящий подъём raw=1561 > 1400 начинает grace без разрыва");
+        var deepLift2 = deep.Process(Pen(2223, 2387, 133, status: T501Protocol.StatusFlagged), 39, s, TestScreen);
+        Check(deepLift2.Event == PenEventKind.Up && !deepLift2.InContact,
+            "после grace приходит один Up");
+        var deepAir = deep.Process(new RawReport(2223, 2387, 698, 2, 0xFF33, true, T501Protocol.StatusFlagged), 42, s, TestScreen);
+        Check(deepAir.Event == PenEventKind.Hover && !deepAir.InContact && deepAir.Pressure == 0,
+            "status 0x0f с raw=698 без начатого 0x05 — наведение, а не самопроизвольный Down");
+
+        // 7. 0x0f в воздухе (сырой высокий) не выводит из наведения и не шлёт лишний Up.
+        var far = new PenPipeline();
+        far.Process(Pen(1000, 1800, 440, status: T501Protocol.StatusHover), 0, s, TestScreen);
+        var farFlag = far.Process(Pen(1010, 1800, 450, status: T501Protocol.StatusFlagged), 3, s, TestScreen);
+        Check(farFlag.Event == PenEventKind.Hover && farFlag.InRange && !farFlag.InContact,
+            "status 0x0f в воздухе остаётся наведением без ложного Up/Down");
+
+        // 8. Живой пакет сильного нажатия: raw=730 (0x02DA), status=0x05. Старый фильтр
+        //    по старшему байту 0x03..0x07 выбрасывал такие кадры как «не перо».
+        var hard = new PenPipeline();
+        hard.Process(Pen(1200, 1800, 440, status: T501Protocol.StatusHover), 0, s, TestScreen);
+        var hardReport = new RawReport(1200, 1800, 0x02DA, 2, 0xFF33, true, T501Protocol.StatusTouch);
+        hard.Process(hardReport, 3, s, TestScreen);
+        var hardDown = hard.Process(hardReport, 6, s, TestScreen);
+        Check(hardDown.Event == PenEventKind.Down && hardDown.InContact && hardDown.Pressure > 800,
+            "status 0x05 принимает сильное нажатие raw=730 (старший байт 0x02), давление >800");
+
+        // 9. Битые координаты при статусе касания не должны телепортировать перо.
+        var bad = new PenPipeline();
+        bad.Process(Pen(1000, 1000, 440, status: T501Protocol.StatusHover), 0, s, TestScreen);
+        var invalid = bad.Process(Pen(9000, 1000, 90, status: T501Protocol.StatusTouch), 3, s, TestScreen);
+        Check(!invalid.InContact && invalid.Event == PenEventKind.Up,
+            "координата вне 0…4095 при 0x05 отклоняется, а не прижимается к краю экрана");
+    }
+
     private static void TestTearProtection()
     {
         var s = Fresh();
         // Многократный дребезг у порога.
         var p = new PenPipeline();
-        p.Process(Pen(1000, 1000, 200), 0, s, TestScreen);
-        p.Process(Pen(1000, 1000, 600), 10, s, TestScreen);
+        p.Process(Pen(1000, 1000, 30), 0, s, TestScreen);
+        p.Process(Pen(1000, 1000, 120), 10, s, TestScreen);
         int downs = 0, ups = 0, moves = 0;
         int t = 20;
         for (int i = 0; i < 24; i++)
         {
-            double z = i % 2 == 0 ? 480 : 600; // ниже release-порога, затем снова выше порога
+            double z = i % 2 == 0 ? 15 : 150; // ниже release-порога, затем снова выше порога
             var r = p.Process(Pen(1000 + i, 1000, z), t, s, TestScreen);
             if (r.Event == PenEventKind.Down) downs++;
             if (r.Event == PenEventKind.Up) ups++;
@@ -277,30 +428,30 @@ internal static class Program
         Check(downs == 0 && ups == 0 && moves > 0, "дребезг 24 кадра: ни одного лишнего Down/Up");
 
         // Настоящий подъём пера: после устойчивого нуля давления приходит ровно один Up.
-        var release1 = p.Process(Pen(1050, 1000, 200), t, s, TestScreen);
-        var release2 = p.Process(Pen(1051, 1000, 200), t + 30, s, TestScreen);
+        var release1 = p.Process(Pen(1050, 1000, 15), t, s, TestScreen);
+        var release2 = p.Process(Pen(1051, 1000, 15), t + 30, s, TestScreen);
         Check(release1.InContact, "первый кадр настоящего подъёма ещё удерживается");
         Check(release2.Event == PenEventKind.Up && !release2.InContact, "устойчивый подъём завершает контакт одним Up");
 
         // Grace=0 — отпускание сразу.
         var zeroGrace = Fresh(); zeroGrace.Pressure.ReleaseGraceMs = 0;
         var pz = new PenPipeline();
-        pz.Process(Pen(100, 100, 600), 0, zeroGrace, TestScreen);
-        var immediate = pz.Process(Pen(101, 100, 200), 5, zeroGrace, TestScreen);
+        pz.Process(Pen(100, 100, 120), 0, zeroGrace, TestScreen);
+        var immediate = pz.Process(Pen(101, 100, 10), 5, zeroGrace, TestScreen);
         Check(immediate.Event == PenEventKind.Up, "ReleaseGraceMs=0 отпускает сразу");
 
         // Hysteresis=0.
         var zeroHyst = Fresh(); zeroHyst.Pressure.ReleaseHysteresis = 0; zeroHyst.Pressure.ReleaseGraceMs = 0;
         var ph = new PenPipeline();
-        ph.Process(Pen(100, 100, 600), 0, zeroHyst, TestScreen);
-        var zBelow = ph.Process(Pen(101, 100, 550), 5, zeroHyst, TestScreen);
-        Check(zBelow.InContact, "Z=550 при нулевом гистерезисе остаётся контактом");
-        var zUnder = ph.Process(Pen(102, 100, 549), 10, zeroHyst, TestScreen);
-        Check(zUnder.Event == PenEventKind.Up, "Z=549 при нулевом гистерезисе отпускает");
+        ph.Process(Pen(100, 100, 120), 0, zeroHyst, TestScreen);
+        var zBelow = ph.Process(Pen(101, 100, 50), 5, zeroHyst, TestScreen);
+        Check(zBelow.InContact, "Z=50 при нулевом гистерезисе остаётся контактом");
+        var zUnder = ph.Process(Pen(102, 100, 49), 10, zeroHyst, TestScreen);
+        Check(zUnder.Event == PenEventKind.Up, "Z=49 при нулевом гистерезисе отпускает");
 
         // Таймаут тишины — это забота движка; проверим, что pipeline корректно сбрасывается.
         var pt = new PenPipeline();
-        pt.Process(Pen(100, 100, 600), 0, s, TestScreen);
+        pt.Process(Pen(100, 100, 120), 0, s, TestScreen);
         var timeout = pt.ForceRelease();
         Check(timeout.Event == PenEventKind.Up && timeout.Pressure == 0, "ForceRelease по таймауту поднимает перо");
     }
@@ -309,20 +460,20 @@ internal static class Program
     {
         var s = Fresh();
         var p = new PenPipeline();
-        var hover = p.Process(Pen(2048, 2048, 200), 0, s, TestScreen);
+        var hover = p.Process(Pen(2048, 2048, 30), 0, s, TestScreen);
         Check(hover.Event == PenEventKind.Hover, "обычное наведение перед верхней зоной");
-        var topIdle = p.Process(Pen(610, 61210, 200), 10, s, TestScreen);
+        var topIdle = p.Process(Pen(610, 61210, 30), 10, s, TestScreen);
         Check(topIdle.Event == PenEventKind.Up && topIdle.InTopArea, "вход в верхнюю зону поднимает перо (даже из hover)");
         Check(topIdle.TopKeyIndex == 1 && !topIdle.TopKeyPressed, "в верхней зоне без давления клавиша не нажата");
-        var topPress = p.Process(Pen(610, 61210, 700), 20, s, TestScreen);
+        var topPress = p.Process(Pen(610, 61210, 300), 20, s, TestScreen);
         Check(topPress.TopKeyPressed && topPress.TopKeyIndex == 1 && topPress.Event == PenEventKind.None, "касание верхней клавиши: pressed, перо не рисует");
-        var topHold = p.Process(Pen(610, 61210, 680), 30, s, TestScreen);
+        var topHold = p.Process(Pen(610, 61210, 280), 30, s, TestScreen);
         Check(topHold.TopKeyPressed && topHold.Event == PenEventKind.None, "удержание верхней клавиши");
-        var topDup = p.Process(Pen(610, 61210, 680), 40, s, TestScreen);
+        var topDup = p.Process(Pen(610, 61210, 280), 40, s, TestScreen);
         Check(topDup.Duplicate && topDup.TopKeyPressed, "дубликат сохраняет pressed верхней клавиши");
-        var topRelease = p.Process(Pen(610, 61210, 200), 50, s, TestScreen);
+        var topRelease = p.Process(Pen(610, 61210, 30), 50, s, TestScreen);
         Check(!topRelease.TopKeyPressed && topRelease.InTopArea, "подъём пера отпускает верхнюю клавишу");
-        var back = p.Process(Pen(1000, 1000, 200), 60, s, TestScreen);
+        var back = p.Process(Pen(1000, 1000, 30), 60, s, TestScreen);
         Check(back.Event == PenEventKind.Hover && !back.InTopArea, "возврат из верхней зоны снова даёт Hover");
 
         // Верхняя панель выключена: зона всё равно не должна двигать курсор.
@@ -382,7 +533,7 @@ internal static class Program
         var s = Fresh();
         s.Pressure.Gamma = 0.5;
         var p = new PenPipeline();
-        p.Process(Pen(1000, 1000, 200), 0, s, TestScreen);
+        p.Process(Pen(1000, 1000, 30), 0, s, TestScreen);
         double z = s.Pressure.ContactThreshold +
                    (s.Pressure.RawPressureMax - s.Pressure.PressureMinRaw - s.Pressure.ContactThreshold) * 0.25;
         var half = p.Process(Pen(1000, 1000, z), 10, s, TestScreen);
@@ -391,9 +542,9 @@ internal static class Program
         var sg = Fresh();
         sg.Pressure.SmoothingPercent = 80;
         var ps = new PenPipeline();
-        ps.Process(Pen(1000, 1000, 200), 0, sg, TestScreen);
-        var d = ps.Process(Pen(1000, 1000, 650), 10, sg, TestScreen); // заметное давление
-        var m = ps.Process(Pen(1000, 1000, 950), 20, sg, TestScreen); // сильное давление
+        ps.Process(Pen(1000, 1000, 30), 0, sg, TestScreen);
+        var d = ps.Process(Pen(1000, 1000, 250), 10, sg, TestScreen); // заметное давление
+        var m = ps.Process(Pen(1000, 1000, 350), 20, sg, TestScreen); // сильное давление
         Check(m.Pressure > d.Pressure && m.Pressure < 1024, "сглаживание давления не прыгает на цель мгновенно");
         int prev = m.Pressure;
         bool converged = false;
@@ -409,7 +560,7 @@ internal static class Program
         var st = Fresh();
         st.Pressure.Stabilization = 60;
         var pf = new PenPipeline();
-        pf.Process(Pen(1000, 1000, 200), 0, st, TestScreen);
+        pf.Process(Pen(1000, 1000, 30), 0, st, TestScreen);
         pf.Process(Pen(1000, 1000, 800), 10, st, TestScreen);
         var rawSmall = CoordinateMapper.Map(1012, 1000, st.Area, TestScreen);
         var small = pf.Process(Pen(1012, 1000, 800), 20, st, TestScreen);
@@ -465,13 +616,15 @@ internal static class Program
     {
         var s = AppSettings.CreateDefault();
         Check(s.TabletButtons.Count == 12 && s.TopKeys.Count == 10, "по умолчанию 12 клавиш планшета и 10 верхних");
-        Check(s.Pressure.ContactThreshold == 550 && s.Pressure.RawPressureMax == 2048 && s.Pressure.PressureMinRaw == 1250, "дефолтная калибровка T501 2024: полная шкала при сыром 1250");
+        Check(s.Pressure.ContactThreshold == 50 && s.Pressure.RawPressureMax == 1700 && s.Pressure.PressureMinRaw == 1250,
+            "дефолтная калибровка T501 2024: покой 1700, порог Z=50, полная шкала при сыром 1250");
+        Check(s.Pressure.ContactRetentionRaw == 1400, "дефолтный порог удержания начатого касания по raw — 1400");
         Check(s.Pressure.PenButtonDebounceMs == 28, "дефолтный антидребезг боковых кнопок 28 мс");
         Check(s.Output.Mode == OutputMode.PenInk, "режим по умолчанию — Windows Ink");
         var clone = s.Clone();
         clone.Pressure.ContactThreshold = 600;
         clone.TabletButtons[0].Action = "F13";
-        Check(s.Pressure.ContactThreshold == 550 && s.TabletButtons[0].Action == "E", "Clone независим от оригинала");
+        Check(s.Pressure.ContactThreshold == 50 && s.TabletButtons[0].Action == "E", "Clone независим от оригинала");
 
         string dir = Path.Combine(Path.GetTempPath(), "t605-selftest-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -485,7 +638,7 @@ internal static class Program
             Check(loaded.TopKeys[3].Action == "LaunchMail" && loaded.TabletButtons.Count == 12, "привязки кнопок сохраняются");
             File.WriteAllText(file, "{ это не json");
             var broken = SettingsStore.Load(file, out string? warn2);
-            Check(warn2 != null && broken.TabletButtons.Count == 12 && broken.Pressure.ContactThreshold == 550, "повреждённый JSON не роняет драйвер — берутся значения по умолчанию");
+            Check(warn2 != null && broken.TabletButtons.Count == 12 && broken.Pressure.ContactThreshold == 50, "повреждённый JSON не роняет драйвер — берутся значения по умолчанию");
             File.WriteAllText(file, "{\"Area\":{\"Left\":9000,\"Top\":-5,\"Right\":10,\"Bottom\":-100},\"Pressure\":{\"RawPressureMax\":100,\"ContactThreshold\":99999,\"Gamma\":-10,\"SmoothingPercent\":999},\"TabletButtons\":[],\"TopKeys\":[]}");
             var weird = SettingsStore.Load(file, out _);
             Check(weird.Area.Left >= 0 && weird.Area.Right > weird.Area.Left && weird.Area.Top >= 0 && weird.Area.Bottom > weird.Area.Top, "битые координаты области нормализуются");
@@ -496,12 +649,25 @@ internal static class Program
             // Миграция старого «горячего» профиля v1 (максимум 900): сильное нажатие
             // реально даёт сырое ~1250, поэтому шкала должна стать 1250.
             var old = SettingsStore.LoadFromText("{\"Version\":1,\"Pressure\":{\"RawPressureMax\":2048,\"ContactThreshold\":550,\"PressureMinRaw\":900}}");
-            Check(old.Version == 2 && old.Pressure.PressureMinRaw == 1250, "v1 с дефолтной калибровкой мигрирует 900 → 1250");
+            Check(old.Version == 3 && old.Pressure.PressureMinRaw == 1250 && old.Pressure.RawPressureMax == 1700 && old.Pressure.ContactThreshold == 50,
+                "v1 с дефолтной калибровкой мигрирует 900 → 1250 и 2048/550 → 1700/50");
             var oldCustom = SettingsStore.LoadFromText("{\"Version\":1,\"Pressure\":{\"RawPressureMax\":3000,\"ContactThreshold\":550,\"PressureMinRaw\":900}}");
-            Check(oldCustom.Pressure.PressureMinRaw == 900, "изменённую пользователем калибровку миграция не трогает");
+            Check(oldCustom.Version == 3 && oldCustom.Pressure.PressureMinRaw == 900 && oldCustom.Pressure.RawPressureMax == 3000 && oldCustom.Pressure.ContactThreshold == 550,
+                "изменённую пользователем калибровку миграция не трогает");
             var oldLower = SettingsStore.LoadFromText("{\"Version\":1,\"Pressure\":{\"RawPressureMax\":2048,\"ContactThreshold\":550,\"PressureMinRaw\":1000}}");
-            Check(oldLower.Pressure.PressureMinRaw == 1250, "старый заниженный максимум 1000 тоже исправляется на 1250");
-            Check(AppSettings.CreateDefault().Version == 2, "новый профиль имеет версию 2");
+            Check(oldLower.Pressure.PressureMinRaw == 1250 && oldLower.Pressure.RawPressureMax == 1700,
+                "старый заниженный максимум 1000 тоже исправляется на 1250");
+            var v2Defaults = SettingsStore.LoadFromText("{\"Version\":2,\"Pressure\":{\"RawPressureMax\":2048,\"ContactThreshold\":550,\"PressureMinRaw\":1250,\"Gamma\":1.35}}");
+            Check(v2Defaults.Version == 3 && v2Defaults.Pressure.RawPressureMax == 1700 && v2Defaults.Pressure.ContactThreshold == 50 && Math.Abs(v2Defaults.Pressure.Gamma - 1.35) < 1e-9,
+                "v2 с заводской калибровкой переходит на 1700/50, сохраняя гамму");
+            var v2Tweaked = SettingsStore.LoadFromText("{\"Version\":2,\"Output\":{\"Mode\":\"Mouse\"},\"Pressure\":{\"RawPressureMax\":2048,\"ContactThreshold\":564,\"PressureMinRaw\":1280}}");
+            Check(v2Tweaked.Version == 3 && v2Tweaked.Pressure.RawPressureMax == 1700 && v2Tweaked.Pressure.ContactThreshold == 50 && v2Tweaked.Pressure.PressureMinRaw == 1250,
+                "v2 со старой базой 2048 и подстроенными 564/1280 переводится на новую шкалу 1700/50/1250");
+            Check(v2Tweaked.Output.Mode == OutputMode.Mouse, "миграция давления не меняет выбранный пользователем режим вывода");
+            var v2Custom = SettingsStore.LoadFromText("{\"Version\":2,\"Pressure\":{\"RawPressureMax\":1800,\"ContactThreshold\":400,\"PressureMinRaw\":1000}}");
+            Check(v2Custom.Pressure.RawPressureMax == 1800 && v2Custom.Pressure.ContactThreshold == 400 && v2Custom.Pressure.PressureMinRaw == 1000,
+                "v2 с ручной калибровкой сохраняет все три пользовательских значения");
+            Check(AppSettings.CreateDefault().Version == 3, "новый профиль имеет версию 3");
         }
         finally
         {
@@ -540,7 +706,7 @@ internal static class Program
                 string? stopped = engine.StopPenCapture();
                 Check(stopped == path && File.Exists(stopped), "StopPenCapture сохраняет CSV");
                 string text = File.ReadAllText(path!);
-                Check(text.StartsWith("time_ms,valid,raw_x,raw_y,raw_pressure,raw_z,out_pressure,in_contact,in_range,duplicate,raw_pen_button,raw_aux_keys,raw_hex"),
+                Check(text.StartsWith("time_ms,valid,raw_x,raw_y,raw_pressure,raw_z,raw_status,out_pressure,in_contact,in_range,duplicate,raw_pen_button,raw_aux_keys,raw_hex"),
                     "CSV содержит все поля сырого пера и кнопок");
             }
             Check(path != null && File.Exists(path), "повторное сохранение при остановке движка не теряет файл");
@@ -553,6 +719,103 @@ internal static class Program
     }
 
     // ───────────────────────── живой HID ─────────────────────────
+
+    /// <summary>
+    /// Диагностическая запись HID без инъекции ввода: --record секунды путь.csv.
+    /// В отличие от кнопки в окне пишет и короткие, и некорректные пакеты, ничего не фильтруя.
+    /// </summary>
+    private static int RecordRaw(string[] args, int index)
+    {
+        int seconds = 30;
+        if (index + 1 < args.Length)
+            int.TryParse(args[index + 1], out seconds);
+        seconds = Math.Clamp(seconds, 1, 300);
+        string path = index + 2 < args.Length
+            ? Path.GetFullPath(args[index + 2])
+            : Path.Combine(Path.GetTempPath(), "t605-raw-probe.csv");
+        try
+        {
+            var all = HidDiscovery.EnumerateTarget();
+            using var dev = HidTabletDevice.Open(all, line => Console.WriteLine(line));
+            Console.WriteLine($"REC {dev.ProductName} -> {path} ({seconds} s)");
+            using var writer = new StreamWriter(path, false, new UTF8Encoding(false)) { AutoFlush = true };
+            writer.WriteLine("time_ms,len,hex");
+            var sw = Stopwatch.StartNew();
+            int count = 0;
+            while (sw.ElapsedMilliseconds < seconds * 1000L)
+            {
+                if (!dev.TryRead(20, out byte[] report))
+                    continue;
+                writer.WriteLine($"{sw.ElapsedMilliseconds},{report.Length},{Convert.ToHexString(report)}");
+                count++;
+            }
+            Console.WriteLine($"REC_DONE packets={count} elapsed={sw.ElapsedMilliseconds}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("REC_ERROR " + ex);
+            return 1;
+        }
+    }
+
+    /// <summary>Прогон CSV от --record через текущий PenPipeline: --replay путь.csv.</summary>
+    private static int ReplayRaw(string[] args, int index)
+    {
+        if (index + 1 >= args.Length)
+        {
+            Console.WriteLine("REPLAY_ERROR укажите путь к CSV");
+            return 2;
+        }
+        try
+        {
+            var settings = AppSettings.CreateDefault();
+            var pipeline = new PenPipeline();
+            int total = 0, downs = 0, ups = 0, moves = 0, hovers = 0, airDowns = 0;
+            int heldThroughStatus = 0, badReleases = 0, maxPressure = 0;
+            var statusCounts = new SortedDictionary<int, int>();
+            var touchMisses = 0;
+            foreach (string line in File.ReadLines(args[index + 1]).Skip(1))
+            {
+                string[] parts = line.Split(',');
+                if (parts.Length < 3 || !long.TryParse(parts[0], out long t) || !int.TryParse(parts[1], out int len))
+                    continue;
+                byte[] bytes = Convert.FromHexString(parts[2].Trim());
+                if (bytes.Length < Math.Min(len, 13) || !T501Protocol.TryParse(bytes, out var raw))
+                    continue;
+                var p = pipeline.Process(raw, t, settings, TestScreen);
+                total++;
+                statusCounts[raw.Status] = statusCounts.GetValueOrDefault(raw.Status) + 1;
+                if (p.Event == PenEventKind.Down)
+                {
+                    downs++;
+                    if (raw.Status != T501Protocol.StatusTouch) airDowns++;
+                }
+                else if (p.Event == PenEventKind.Up) ups++;
+                else if (p.Event == PenEventKind.Move) moves++;
+                else if (p.Event == PenEventKind.Hover) hovers++;
+                if (raw.Status == T501Protocol.StatusTouch && p.Event == PenEventKind.Move && !p.InContact)
+                    touchMisses++;
+                if (p.Event == PenEventKind.Move && p.InContact && raw.Status != T501Protocol.StatusTouch)
+                    heldThroughStatus++;
+                if (p.Event == PenEventKind.Move && p.InContact)
+                    maxPressure = Math.Max(maxPressure, p.Pressure);
+                if (p.Event == PenEventKind.Up &&
+                    (raw.Status == T501Protocol.StatusTouch || raw.RawPressure <= settings.Pressure.ContactRetentionRaw))
+                    badReleases++;
+                if (p.Event is PenEventKind.Down or PenEventKind.Up)
+                    Console.WriteLine($"  t={t,7} {p.Event,-5} raw=({raw.X},{raw.Y}) rawP={raw.RawPressure} status=0x{raw.Status:x2} outP={p.Pressure,4} screen=({p.ScreenX},{p.ScreenY})");
+            }
+            Console.WriteLine($"REPLAY packets={total} Down={downs} Move={moves} Hover={hovers} Up={ups} airDowns={airDowns} touchMovesWithoutContact={touchMisses} heldThroughStatus={heldThroughStatus} maxPressure={maxPressure} badReleases={badReleases}");
+            Console.WriteLine("REPLAY statuses: " + string.Join(", ", statusCounts.Select(kv => $"0x{kv.Key:x2}={kv.Value}")));
+            return airDowns == 0 && touchMisses == 0 && badReleases == 0 ? 0 : 1;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("REPLAY_ERROR " + ex.Message);
+            return 1;
+        }
+    }
 
     private static void TestLiveHid()
     {

@@ -13,10 +13,12 @@ public sealed class DriverLog
     private const long MaxBytes = 2 * 1024 * 1024;
 
     public event Action<string>? LineWritten;
+    public string LogsDirectory { get; }
 
     public DriverLog(string logsDirectory, bool fileEnabled)
     {
         _fileEnabled = fileEnabled;
+        LogsDirectory = logsDirectory;
         try
         {
             Directory.CreateDirectory(logsDirectory);

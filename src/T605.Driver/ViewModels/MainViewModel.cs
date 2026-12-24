@@ -67,7 +67,7 @@ public sealed class MainViewModel : ObservableObject
 
         AttachSettings(_settings);
         RefreshMonitors();
-        _log.Info($"{AppTitle} 1.0 · пользовательский драйвер T501 2024 / T605 · 08F2:6811");
+        _log.Info($"{AppTitle} 1.1.0 · пользовательский драйвер T501 2024 / T605 · 08F2:6811");
 
         Engine = new DriverEngine(_log, _settings.Clone());
         Engine.Updated += OnEngineUpdated;
@@ -258,7 +258,7 @@ public sealed class MainViewModel : ObservableObject
     public string LiveRawCoordinatesText => $"X {_telemetry.RawX}   ·   Y {_telemetry.RawY}";
     public string LiveRawPressureText => _telemetry.RawPressure == 0 && _telemetry.RawX == 0 && _telemetry.RawY == 0
         ? "—"
-        : $"{_telemetry.RawPressure}  →  Z {_telemetry.RawZ}";
+        : $"{_telemetry.RawPressure}  →  Z {_telemetry.RawZ}  ·  status 0x{_telemetry.RawStatus:X2}";
     public string LastRawHex => string.IsNullOrEmpty(_telemetry.LastRawHex) ? "Ожидание отчётов HID…" : _telemetry.LastRawHex;
     public string TopKeyText => _telemetry.TopKeyPressed && _telemetry.TopKeyIndex >= 0
         ? $"{_telemetry.TopKeyIndex + 1}: {Settings.TopKeys[_telemetry.TopKeyIndex].Name}"

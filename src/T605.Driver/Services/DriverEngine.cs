@@ -61,6 +61,7 @@ public sealed class DriverEngine : IDisposable
     private string _deviceName = "T501 2024 / T605 (08F2:6811)";
     private string _devicePath = "";
     private string _lastRawHex = "";
+    private byte _lastRawStatus;
     private bool _mousePenDown;
     private bool _topWasPressed;
     private int _topPressedIndex = -1;
@@ -86,11 +87,11 @@ public sealed class DriverEngine : IDisposable
         {
             if (_rawCaptureActive)
                 return _captureFilePath;
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "T605Driver", "logs");
+            string dir = _log.LogsDirectory;
             Directory.CreateDirectory(dir);
             _captureFilePath = Path.Combine(dir, $"pen-capture-{DateTime.Now:yyyyMMdd-HHmmss-fff}.csv");
             _captureLines.Clear();
-            _captureLines.Add("time_ms,valid,raw_x,raw_y,raw_pressure,raw_z,out_pressure,in_contact,in_range,duplicate,raw_pen_button,raw_aux_keys,raw_hex");
+            _captureLines.Add("time_ms,valid,raw_x,raw_y,raw_pressure,raw_z,raw_status,out_pressure,in_contact,in_range,duplicate,raw_pen_button,raw_aux_keys,raw_hex");
             _rawCaptureActive = true;
             return _captureFilePath;
         }
@@ -135,11 +136,11 @@ public sealed class DriverEngine : IDisposable
             if (raw is RawReport r && processed != null)
             {
                 _captureLines.Add(FormattableString.Invariant(
-                    $"{nowMs},1,{r.X},{r.Y},{r.RawPressure},{processed.RawZ},{processed.Pressure},{(processed.InContact ? 1 : 0)},{(processed.InRange ? 1 : 0)},{(processed.Duplicate ? 1 : 0)},{r.PenButtonRaw},{r.AuxKeysRaw},{hex}"));
+                    $"{nowMs},1,{r.X},{r.Y},{r.RawPressure},{processed.RawZ},{r.Status},{processed.Pressure},{(processed.InContact ? 1 : 0)},{(processed.InRange ? 1 : 0)},{(processed.Duplicate ? 1 : 0)},{r.PenButtonRaw},{r.AuxKeysRaw},{hex}"));
             }
             else
             {
-                _captureLines.Add(FormattableString.Invariant($"{nowMs},0,0,0,0,0,0,0,0,0,0,0,{hex}"));
+                _captureLines.Add(FormattableString.Invariant($"{nowMs},0,0,0,0,0,0,0,0,0,0,0,0,{hex}"));
             }
         }
     }
@@ -214,6 +215,7 @@ public sealed class DriverEngine : IDisposable
         _rateWindowCount = 0;
         _lastReportMs = 0;
         _lastRawHex = "";
+        _lastRawStatus = 0;
         _lastError = null;
         _everConnected = false;
     }
@@ -444,6 +446,7 @@ public sealed class DriverEngine : IDisposable
                 continue;
             }
 
+            _lastRawStatus = raw.Status;
             var settings = _settings;
             var processed = _pipeline.Process(raw, now, settings, CurrentScreen(settings));
             AppendCapture(now, bytes, raw, processed);
@@ -451,9 +454,12 @@ public sealed class DriverEngine : IDisposable
             {
                 _duplicateReports++;
                 // Даже дубликат мог нести новое состояние служебных клавиш.
-                ApplyButtons(processed, settings, now);
-                Publish();
-                continue;
+                if (processed.Event == PenEventKind.None)
+                {
+                    ApplyButtons(processed, settings, now);
+                    Publish();
+                    continue;
+                }
             }
 
             InjectPointer(processed);
@@ -733,6 +739,7 @@ public sealed class DriverEngine : IDisposable
             RawY = last.RawY,
             RawPressure = last.RawPressure,
             RawZ = last.RawZ,
+            RawStatus = _lastRawStatus,
             Pressure = last.Pressure,
             ScreenX = last.ScreenX,
             ScreenY = last.ScreenY,
