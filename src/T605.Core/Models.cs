@@ -74,10 +74,9 @@ public sealed class PressureSettings : ObservableObject
 {
     private bool _enabled = true;
     private int _rawPressureMax = 1700;
-    private int _pressureMinRaw = 1250;
-    private int _contactThreshold = 50;
-    private int _contactRetentionRaw = 1400;
-    private int _releaseHysteresis = 30;
+    private int _pressureMinRaw = 1080;
+    private int _contactThreshold = 370;
+    private int _releaseHysteresis = 130;
     private int _releaseGraceMs = 24;
     private int _reportTimeoutMs = 140;
     private int _smoothingPercent;
@@ -90,33 +89,28 @@ public sealed class PressureSettings : ObservableObject
 
     /// <summary>
     /// Сырое значение в самой верхней точке над поверхностью (нулевая сила).
-    /// Для T501 2024 по живому HID-логу наведения это 1700: в воздухе датчик даёт
-    /// 1431…1642, поэтому прежние 2048 давали завышенный «Z» в воздухе.
+    /// Для T501 2024 по контролируемому HID-логу это 1700: в воздухе датчик даёт
+    /// raw 1604…1627, поэтому прежние 2048 давали завышенный «Z» в воздухе.
     /// </summary>
     public int RawPressureMax { get => _rawPressureMax; set => Set(ref _rawPressureMax, value); }
 
-    /// <summary>Сырое значение при самом сильном нажатии.</summary>
+    /// <summary>
+    /// Сырое значение при самом сильном рабочем нажатии. В контролируемой записи
+    /// T501 2024 лёгкое касание давало raw 1195…1295, сильное — 1074…1122.
+    /// </summary>
     public int PressureMinRaw { get => _pressureMinRaw; set => Set(ref _pressureMinRaw, value); }
 
     /// <summary>
-    /// Порог Z для старого резервного определения касания по давлению. На T501 2024
-    /// основной признак контакта — байт статуса 0x05; давление в воздухе и при касании
-    /// перекрывается, поэтому один лишь Z не может надёжно отличить касание от наведения.
+    /// Порог Z для начала касания — основной признак контакта. Байт статуса 0x05 —
+    /// лишь близкая зона: он появляется до поверхности и сохраняется после подъёма.
+    /// При rawPressure ≤ RawPressureMax − ContactThreshold (1330) начинается нажатие.
     /// </summary>
     public int ContactThreshold { get => _contactThreshold; set => Set(ref _contactThreshold, value); }
 
     /// <summary>
-    /// Сырое давление, ниже которого уже начатое касание удерживается, даже если
-    /// байт статуса временно стал 0x0a/0x0f на глубоком нажатии. Меньше raw —
-    /// сильнее нажатие. На живом T501 2024 контакт стартует по status=0x05, а при
-    /// усилении статус кратко меняется на 0x0a/0x0f при raw около 1361 и ниже;
-    /// 1400 (ниже минимального наблюдаемого raw наведения 1431) позволяет не
-    /// разорвать такой штрих и не удержать перо в воздухе. Новый контакт по давлению не
-    /// начинается — иначе низкое давление в воздухе снова давало бы точки.
+    /// На сколько единиц Z нужно опустить давление ниже порога начала касания,
+    /// чтобы отпустить перо. При 370 и 130 касание удерживается до raw≤1460.
     /// </summary>
-    public int ContactRetentionRaw { get => _contactRetentionRaw; set => Set(ref _contactRetentionRaw, value); }
-
-    /// <summary>На сколько единиц Z нужно опустить давление, чтобы отпустить перо.</summary>
     public int ReleaseHysteresis { get => _releaseHysteresis; set => Set(ref _releaseHysteresis, value); }
 
     /// <summary>Сколько миллисекунд короткий провал давления не разрывает штрих.</summary>
@@ -172,7 +166,7 @@ public sealed class ButtonBinding : ObservableObject
 /// <summary>Полностью сериализуемая конфигурация драйвера.</summary>
 public sealed class AppSettings : ObservableObject
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
     public const int TabletButtonCount = 12;
     public const int TopKeyCount = 10;
 
@@ -263,7 +257,6 @@ public sealed class AppSettings : ObservableObject
         // Между порогом касания и максимумом должен оставаться хотя бы небольшой диапазон.
         int maxMinRaw = Pressure.RawPressureMax - Pressure.ContactThreshold - 32;
         Pressure.PressureMinRaw = Math.Clamp(Pressure.PressureMinRaw, 0, Math.Max(0, maxMinRaw));
-        Pressure.ContactRetentionRaw = Math.Clamp(Pressure.ContactRetentionRaw, Pressure.PressureMinRaw, Pressure.RawPressureMax - 1);
         Pressure.ReleaseHysteresis = Math.Clamp(Pressure.ReleaseHysteresis, 0, 300);
         Pressure.ReleaseGraceMs = Math.Clamp(Pressure.ReleaseGraceMs, 0, 150);
         Pressure.ReportTimeoutMs = Math.Clamp(Pressure.ReportTimeoutMs, 30, 1000);
@@ -419,10 +412,8 @@ public static class SettingsMigrations
             settings.Version = 2;
         }
 
-        // v2 → v3: живая запись T501 2024 показала, что «нулевая сила» датчика — около
-        // 1431…1642 (сырое давление), а не 2048. Контакт теперь определяется слиянием
-        // status 0x05/0x0a/0x0f и сильного давления. Старые дефолтные 2048/550/1250
-        // поднимали Z в воздухе выше порога касания: перо рисовало в воздухе.
+        // v2 → v3: живая запись T501 2024 показала, что опорная точка Z — около 1700,
+        // а не 2048. Старые дефолтные 2048/550/1250 поднимали Z в воздухе выше порога.
         // Если база Z ещё старая (2048), это профиль старой шкалы — даже если
         // пользователь двигал порог/максимум, пытаясь укротить прыжки. Переводим
         // такую базу на новую шкалу целиком; профили с другой базой не трогаем.
@@ -435,6 +426,24 @@ public static class SettingsMigrations
                 settings.Pressure.PressureMinRaw = 1250;
             }
             settings.Version = 3;
+        }
+
+        // v3 → v4: контролируемая запись с подписанными фазами показала, что status
+        // 0x05 — близкая зона, а не касание: он приходил при raw 1584, тогда как
+        // реальное лёгкое касание давало raw 1195…1295. Контакт снова определяет
+        // давление, но с проверенной границей: старт при Z≥370 (raw≤1330), удержание
+        // с гистерезисом 130 (отпускание при Z<240, raw>1460), максимум при raw1080.
+        if (settings.Version < 4)
+        {
+            if (settings.Pressure.RawPressureMax == 1700 &&
+                settings.Pressure.PressureMinRaw == 1250 &&
+                settings.Pressure.ContactThreshold == 50)
+            {
+                settings.Pressure.PressureMinRaw = 1080;
+                settings.Pressure.ContactThreshold = 370;
+                settings.Pressure.ReleaseHysteresis = 130;
+            }
+            settings.Version = 4;
         }
     }
 }

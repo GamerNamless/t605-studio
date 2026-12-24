@@ -155,8 +155,7 @@ public sealed class PenPipeline
             _hasSmoothPoint = false;
             _touchFrames = 0;
             int index = T501Protocol.DecodeTopKeyIndex(report.X);
-            bool pressed = settings.Output.TopKeysEnabled && index >= 0 &&
-                           (statusAware ? report.Status == T501Protocol.StatusTouch : z >= p.ContactThreshold);
+            bool pressed = settings.Output.TopKeysEnabled && index >= 0 && z >= p.ContactThreshold;
             _last = new ProcessedPointer
             {
                 Event = hadPointer ? PenEventKind.Up : PenEventKind.None,
@@ -191,7 +190,7 @@ public sealed class PenPipeline
 
         if (statusAware)
         {
-            return ProcessStatusPen(report, nowMs, settings, screen, (int)z, targetPressure,
+            return ProcessPressurePen(report, nowMs, settings, screen, (int)z, targetPressure,
                 penButtons, tabletMask, duplicate);
         }
 
@@ -304,18 +303,17 @@ public sealed class PenPipeline
     }
 
     /// <summary>
-    /// Проверка контакта T501 2024 по двум независимым признакам. Живая запись показала:
-    /// • status=0x05 — надёжный старт лёгкого касания, даже если rawPressure высокий;
-    /// • status=0x0a — наведение, но на глубоком нажатии встречается кратко;
-    /// • status=0x0f — не «вне зоны»: бывает в воздухе и при самом сильном нажатии raw≈700;
-    /// • давление в воздухе (до 698) перекрывает давление касания (до 1603).
-    /// Поэтому новый контакт начинаем только по двум подряд 0x05, а уже начатый удерживаем
-    /// по 0x05 ИЛИ по сильному давлению raw ≤ ContactRetentionRaw. Слабый/высокий raw
-    /// в воздухе сам по себе никогда не начинает штрих. Отпускание ждёт ReleaseGraceMs
-    /// и не тянет координаты наведения: во время grace позиция заморожена на последней
-    /// точке касания. Так статус не рвёт глубокий штрих, а давление не рисует в воздухе.
+    /// Проверка контакта T501 2024 по давлению с гистерезисом. Контролируемая запись:
+    /// • в воздухе raw 1604…1627 (status 0x0a);
+    /// • status 0x05 появляется ещё в воздухе при raw 1584 и остаётся после подъёма;
+    /// • реальное лёгкое касание — raw 1195…1295, сильное — 1074…1122;
+    /// • status 0x0f бывает и в воздухе, и при глубоком нажатии raw≈700.
+    /// Поэтому status не определяет контакт. Старт: два кадра Z≥ContactThreshold
+    /// (raw≤1330). Удержание: Z≥ContactThreshold−ReleaseHysteresis (raw≤1460), затем
+    /// отпускание по grace с заморозкой координат на последней точке. Глубокое нажатие
+    /// остаётся контактом при любом status; приближение в воздухе не начинает штрих.
     /// </summary>
-    private ProcessedPointer ProcessStatusPen(
+    private ProcessedPointer ProcessPressurePen(
         RawReport report, long nowMs, AppSettings settings, ScreenInfo screen,
         int z, int targetPressure, int penButtons, int tabletMask, bool duplicate)
     {
@@ -327,23 +325,27 @@ public sealed class PenPipeline
         if (!plausibleCoordinates)
             return ReleasePointer(report, z, penButtons, tabletMask, duplicate);
 
-        bool explicitTouch = report.Status == T501Protocol.StatusTouch;
-        bool pressureConfirmsContact = report.RawPressure <= p.ContactRetentionRaw;
+        int releaseThreshold = Math.Max(0, p.ContactThreshold - p.ReleaseHysteresis);
 
         if (_contact)
         {
-            // Уже начатый штрих не прерываем на переходе 0x05 → 0x0a/0x0f, пока
-            // датчик подтверждает сильное нажатие. Обычный подъём: статус уже не
-            // 0x05, а raw вырос выше порога удержания → ниже отпускание по grace.
-            if (explicitTouch || pressureConfirmsContact)
+            // Контакт удерживается по давлению с гистерезисом, независимо от
+            // статуса: глубокое нажатие (status 0x0f) не рвёт штрих, а высокий raw
+            // при подъёме запускает отпускание, даже если status ещё 0x05.
+            if (z >= releaseThreshold)
             {
                 _releasePending = false;
                 _touchFrames = 0;
                 var heldMovePoint = TrackPosition(report.X, report.Y, settings, screen);
-                int heldTarget = Math.Max(1, targetPressure);
-                double heldSmoothing = Math.Clamp(p.SmoothingPercent / 100.0 * 0.9, 0.0, 0.9);
-                _smoothedPressure += (heldTarget - _smoothedPressure) * (1.0 - heldSmoothing);
-                _lastPressure = Math.Clamp((int)Math.Round(_smoothedPressure), 1, (int)PressureMaximum);
+                if (z >= p.ContactThreshold)
+                {
+                    int heldTarget = Math.Max(1, targetPressure);
+                    double heldSmoothing = Math.Clamp(p.SmoothingPercent / 100.0 * 0.9, 0.0, 0.9);
+                    _smoothedPressure += (heldTarget - _smoothedPressure) * (1.0 - heldSmoothing);
+                    _lastPressure = Math.Clamp((int)Math.Round(_smoothedPressure), 1, (int)PressureMaximum);
+                }
+                // Иначе это гистерезис: Z ниже порога старта, но выше порога
+                // отпускания. Держим последнее давление, пока перо ещё касается.
                 _last = new ProcessedPointer
                 {
                     Event = PenEventKind.Move,
@@ -367,8 +369,8 @@ public sealed class PenPipeline
                 return _last;
             }
 
-            // Статус не 0x05 и давление уже не сильное: прекращаем слать Move,
-            // но короткое окно grace защищает от одиночного ошибочного кадра.
+            // Давление упало ниже порога отпускания: прекращаем слать Move,
+            // но короткое окно grace защищает от одиночного провала.
             if (!_releasePending)
             {
                 _releasePending = true;
@@ -401,11 +403,10 @@ public sealed class PenPipeline
             return _last;
         }
 
-        if (!explicitTouch)
+        if (z < p.ContactThreshold)
         {
-            // 0x0a и 0x0f без начатого касания — только наведение. Даже raw=698
-            // (который бывает при глубоком нажатии) не начинает контакт сам по себе,
-            // иначе низкое давление в воздухе снова рисовало бы точки.
+            // Перо в воздухе или только приближается: status 0x05 здесь ничего не
+            // разрешает, он приходил при raw 1584 задолго до реального касания.
             _touchFrames = 0;
             _releasePending = false;
             var hoverPoint = TrackPosition(report.X, report.Y, settings, screen);
@@ -433,9 +434,9 @@ public sealed class PenPipeline
             return _last;
         }
 
-        // StatusTouch при отсутствии контакта. Второй подряд кадр обязателен:
-        // одиночный 0x05 среди наведения не должен оставлять точку. Два кадра при
-        // частоте ~250–300 Гц добавляют несколько миллисекунд и отсекают дребезг.
+        // Z достиг порога реального касания. Второй подряд кадр обязателен:
+        // одиночный шумовой пик давления не должен оставлять точку. Два кадра при
+        // частоте ~250–300 Гц добавляют несколько миллисекунд.
         _touchFrames++;
         if (!_contact && _touchFrames < 2)
         {

@@ -26,17 +26,18 @@ public static class T501Protocol
     public const ushort AuxIdle = 0xFF33;
     public const int AxisMaximum = 4095;
 
-    // Байт 10 отчёта 0x06. Живая запись T501 2024: 0x05 — уверенное касание;
-    // 0x0a — наведение (иногда краткий переход при сильном нажатии);
-    // 0x0f — неоднозначное состояние: бывает и далеко в воздухе, и при глубоком
-    // нажатии raw≈700. Поэтому 0x0f нельзя считать «вне зоны» или касанием сам по себе.
+    // Байт 10 отчёта 0x06 — НЕ датчик касания. Контролируемая запись T501 2024:
+    // 0x05 — близкая зона (приходит при raw≈1584 ещё в воздухе и держится после
+    // подъёма); 0x0a — наведение; 0x0f — бывает и в воздухе, и при глубоком нажатии
+    // raw≈700. Статус используем для распознавания пакетов и кнопок, но контакт
+    // определяем калиброванным давлением с гистерезисом в PenPipeline.
     public const byte StatusUnknown = 0x00;
-    public const byte StatusTouch = 0x05;
+    public const byte StatusNearSurface = 0x05;
     public const byte StatusHover = 0x0A;
     public const byte StatusFlagged = 0x0F;
 
     public static bool IsKnownPenStatus(byte status) =>
-        status is StatusTouch or StatusHover or StatusFlagged;
+        status is StatusNearSurface or StatusHover or StatusFlagged;
 
     /// <summary>Позиции десяти верхних сенсорных клавиш по оси X.</summary>
     public static readonly int[] TopKeyX = [201, 610, 1019, 1428, 1837, 2246, 2655, 3064, 3473, 3882];
@@ -92,7 +93,7 @@ public static class T501Protocol
         if (!IsTopArea(y) && (y & 0x8000) != 0)
             y = (ushort)(y & 0x7FFF);
 
-        // Байт 10 — состояние пера, которое нужно проверять вместе с давлением.
+        // Байт 10 — состояние пера; его значения не равны «касание/не касание».
         // Старший байт давления НЕЛЬЗЯ использовать как признак пера: при сильном
         // нажатии T501 давление падает ниже 0x0300 (в живой записи 698…730), и
         // старый фильтр 0x03..0x07 выбрасывал самый сильный участок штриха (55 кадров).

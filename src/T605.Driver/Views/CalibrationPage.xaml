@@ -93,7 +93,7 @@
                         </StackPanel>
                         <Border Background="#0F1622" CornerRadius="10" Padding="11,8" Margin="0,14,0,0">
                             <TextBlock Style="{StaticResource HintText}" Foreground="{StaticResource TextDimBrush}"
-                                       Text="Для T501 2024 живой датчик в воздухе даёт raw 1431…1642, поэтому «сырой ноль оси Z» по умолчанию 1700. Касание определяется статусом пера 0x05, а порог Z — только резерв для старых прошивок без статуса." />
+                                       Text="Для T501 2024 живой датчик в воздухе даёт raw 1604…1627, а при реальном лёгком касании — 1195…1295. Статус 0x05 лишь означает близкую зону, поэтому касание определяется давлением: порог Z=370 (raw≤1330), удержание до raw≤1460." />
                         </Border>
                     </StackPanel>
                 </Border>
@@ -139,26 +139,21 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <controls:SettingSlider Label="Сырой ноль оси Z"
-                                                Hint="Сырое значение в самой верхней точке над поверхностью. Для проверенного T501 2024 — около 1700 (в воздухе датчик даёт 1431…1642)."
+                                                Hint="Сырое значение в самой верхней точке над поверхностью. Для проверенного T501 2024 — около 1700 (в контролируемом воздухе датчик давал 1604…1627)."
                                                 Minimum="1024" Maximum="3072" SmallChange="8" LargeChange="64"
                                                 ValueFormat="0"
                                                 Value="{Binding Settings.Pressure.RawPressureMax, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                        <controls:SettingSlider Grid.Column="2" Label="Порог Z (резерв)"
-                                                Hint="Резервный порог касания по давлению для старых прошивок без байта статуса. На T501 2024 касание задаёт статус 0x05, поэтому порог влияет только на шкалу давления. Меньше — чувствительнее."
+                        <controls:SettingSlider Grid.Column="2" Label="Порог касания Z"
+                                                Hint="Порог Z, при котором начинается реальное касание. Для T501 2024 — 370: это raw≤1330. Меньше — чувствительнее (риск рисовать в воздухе); больше — нужно прижать сильнее."
                                                 Minimum="0" Maximum="650" SmallChange="5" LargeChange="25"
                                                 ValueFormat="0" Suffix=" ед."
                                                 Value="{Binding Settings.Pressure.ContactThreshold, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         <controls:SettingSlider Grid.Column="4" Label="Сырое значение для 100 %"
-                                                Hint="Сырое давление при самом сильном нажатии. Для T501 2024 типично около 1250. Меньше — 100 % достигается легче; больше — нужно давить сильнее."
+                                                Hint="Сырое давление при самом сильном рабочем нажатии. Для проверенного T501 2024 — 1080 (сильное нажатие давало 1074…1122). Меньше — 100 % достигается легче; больше — нужно давить сильнее."
                                                 Minimum="250" Maximum="1350" SmallChange="5" LargeChange="25"
                                                 ValueFormat="0"
                                                 Value="{Binding Settings.Pressure.PressureMinRaw, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
-                    <controls:SettingSlider Label="Удерживать касание при raw не выше"
-                                            Hint="Глубокое нажатие T501 2024 иногда сопровождается status 0x0a/0x0f: уже начатый штрих не рвётся, пока сырое давление не выше этого значения. Новое касание по давлению не начинается — только по двум кадрам status 0x05. Меньше — удержание только при более сильном нажатии."
-                                            Minimum="250" Maximum="3072" SmallChange="5" LargeChange="25"
-                                            ValueFormat="0" Suffix=" raw" Margin="0,16,0,0"
-                                            Value="{Binding Settings.Pressure.ContactRetentionRaw, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <Border Background="#0F1622" CornerRadius="10" Padding="12,9" Margin="0,4,0,0">
                         <Grid>
                             <Grid.ColumnDefinitions>

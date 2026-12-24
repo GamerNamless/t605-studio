@@ -67,7 +67,7 @@ public sealed class MainViewModel : ObservableObject
 
         AttachSettings(_settings);
         RefreshMonitors();
-        _log.Info($"{AppTitle} 1.1.0 · пользовательский драйвер T501 2024 / T605 · 08F2:6811");
+        _log.Info($"{AppTitle} 1.2.0 · пользовательский драйвер T501 2024 / T605 · 08F2:6811");
 
         Engine = new DriverEngine(_log, _settings.Clone());
         Engine.Updated += OnEngineUpdated;

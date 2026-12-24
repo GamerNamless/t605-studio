@@ -19,7 +19,6 @@ public partial class CalibrationPage : UserControl
         var d = new PressureSettings();
         vm.Settings.Pressure.RawPressureMax = d.RawPressureMax;
         vm.Settings.Pressure.ContactThreshold = d.ContactThreshold;
-        vm.Settings.Pressure.ContactRetentionRaw = d.ContactRetentionRaw;
         vm.Settings.Pressure.PressureMinRaw = d.PressureMinRaw;
         vm.Settings.Pressure.ReleaseHysteresis = d.ReleaseHysteresis;
         vm.Settings.Pressure.ReleaseGraceMs = d.ReleaseGraceMs;
